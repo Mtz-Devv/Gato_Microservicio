@@ -3,6 +3,7 @@ import { Transport, type MicroserviceOptions } from '@nestjs/microservices';
 import { AppModule } from './app.module.js';
 
 async function bootstrap() {
+  const host = process.env.HOST ?? '0.0.0.0';
   const port = Number(process.env.PORT ?? 4001);
 
   // createMicroservice en vez de create: no abre un servidor HTTP,
@@ -11,12 +12,13 @@ async function bootstrap() {
     AppModule,
     {
       transport: Transport.TCP,
-      // 127.0.0.1 = solo acepta conexiones de esta misma computadora.
-      // El único que le habla es el back, que corre en la misma máquina.
-      options: { host: '127.0.0.1', port },
+      // 0.0.0.0 = acepta conexiones TCP locales y desde otra laptop en la red
+      options: { host, port },
     },
   );
   await app.listen();
-  console.log(`Microservicio partida escuchando por TCP en el puerto ${port}`);
+  console.log(
+    `Microservicio partida escuchando por TCP en ${host}:${port}`,
+  );
 }
 await bootstrap();

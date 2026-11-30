@@ -22,9 +22,13 @@ async function bootstrap() {
   );
 
   const port = Number(process.env.PORT ?? 3000);
+  const partidaHost = process.env.PARTIDA_HOST ?? '127.0.0.1';
+  const partidaPort = Number(process.env.PARTIDA_PORT ?? 4001);
   // '0.0.0.0' = escucha en todas las tarjetas de red, así la otra
   // computadora puede entrar con la IP de esta (ej. 192.168.1.70:3000)
   await app.listen(port, '0.0.0.0');
-  console.log(`Back del gato en http://localhost:${port}/api`);
+  console.log(
+    `Back del gato en http://0.0.0.0:${port}/api (microservicio TCP: ${partidaHost}:${partidaPort})`,
+  );
 }
 await bootstrap();

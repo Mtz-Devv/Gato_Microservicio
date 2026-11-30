@@ -148,11 +148,14 @@ export class PartidaService implements OnModuleDestroy {
   salir(codigo: string, jugadorId: string): PartidaVista {
     const partida = this.buscar(codigo);
     const simbolo = this.simboloDe(partida, jugadorId);
+    if (partida.estado === 'abandonada') {
+      return this.vista(partida);
+    }
     if (partida.estado === 'eligiendo') {
       // Todavía no empezaban: se libera su ficha para que alguien más la tome
       partida.jugadores[simbolo] = null;
     } else {
-      // Ya estaban jugando: la partida se termina
+      // Ya estaban jugando o recién terminaron: la partida se cierra
       partida.estado = 'abandonada';
       partida.turno = null;
     }
@@ -173,15 +176,19 @@ export class PartidaService implements OnModuleDestroy {
     const partida = this.buscar(codigo);
     if (version !== partida.version) return this.vista(partida);
 
+    const clave = partida.codigo;
     await new Promise<void>((resolve) => {
       // La lista de "despertadores" de esta partida (se crea si no existe)
-      const lista = this.esperando.get(codigo) ?? new Set<() => void>();
-      this.esperando.set(codigo, lista);
+      const lista = this.esperando.get(clave) ?? new Set<() => void>();
+      this.esperando.set(clave, lista);
 
       // despertar: apaga el reloj, se quita de la lista y suelta la espera
       const despertar = () => {
         clearTimeout(reloj);
         lista.delete(despertar);
+        if (lista.size === 0) {
+          this.esperando.delete(clave);
+        }
         resolve();
       };
       // Si en 25 s nadie la despierta, se despierta sola
@@ -190,7 +197,7 @@ export class PartidaService implements OnModuleDestroy {
     });
 
     // Se lee la partida otra vez para mandar lo más nuevo
-    return this.ver(codigo);
+    return this.ver(clave);
   }
 
   // Deja la partida lista para una ronda nueva

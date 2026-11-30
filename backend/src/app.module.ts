@@ -5,14 +5,14 @@ import { PartidasController } from './partidas/partidas.controller.js';
 @Module({
   imports: [
     // Registra un cliente TCP llamado 'PARTIDA' que sabe hablar con
-    // el microservicio. Tiene que ser el mismo host y puerto que puso
-    // el microservicio en su main.ts (127.0.0.1:4001).
+    // el microservicio. Por defecto apunta a 127.0.0.1:4001, pero puedes
+    // definir PARTIDA_HOST y PARTIDA_PORT para conectarte a otra laptop.
     ClientsModule.register([
       {
         name: 'PARTIDA',
         transport: Transport.TCP,
         options: {
-          host: '127.0.0.1',
+          host: process.env.PARTIDA_HOST ?? '127.0.0.1',
           port: Number(process.env.PARTIDA_PORT ?? 4001),
         },
       },

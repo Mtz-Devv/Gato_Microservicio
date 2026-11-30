@@ -1,6 +1,7 @@
 import { RpcException } from '@nestjs/microservices';
 import { PartidaService } from '../src/partida/partida.service.js';
-import { buscarGanador } from '../src/partida/reglas.js';
+import type { Casilla } from '../src/partida/partida.types.js';
+import { LINEAS, buscarGanador } from '../src/partida/reglas.js';
 
 // Saca el { status, message } que trae una RpcException
 function estado(e: unknown) {
@@ -9,12 +10,11 @@ function estado(e: unknown) {
 
 describe('reglas', () => {
   it('encuentra las 8 líneas ganadoras', () => {
-    expect(
-      buscarGanador(['X', 'X', 'X', null, null, null, null, null, null]),
-    ).toEqual({ ganador: 'X', linea: [0, 1, 2] });
-    expect(
-      buscarGanador(['O', null, null, null, 'O', null, null, null, 'O']),
-    ).toEqual({ ganador: 'O', linea: [0, 4, 8] });
+    for (const linea of LINEAS) {
+      const tablero: Casilla[] = Array(9).fill(null);
+      for (const pos of linea) tablero[pos] = 'X';
+      expect(buscarGanador(tablero)).toEqual({ ganador: 'X', linea });
+    }
     expect(
       buscarGanador(['X', 'O', 'X', 'X', 'O', 'O', 'O', 'X', 'X']),
     ).toBeNull();
@@ -128,5 +128,59 @@ describe('PartidaService', () => {
     // Espera de 50 ms en vez de 25 s para que la prueba sea rápida
     const p = await service.esperar(codigo, version, 50);
     expect(p.version).toBe(version);
+  });
+
+  it('esperar despierta aunque el código venga en minúsculas', async () => {
+    const { codigo, version } = service.crear();
+    const espera = service.esperar(codigo.toLowerCase(), version, 5000);
+    service.elegir(codigo, 'O');
+    const p = await espera;
+    expect(p.version).toBe(version + 1);
+    expect(p.ocupados.O).toBe(true);
+  });
+
+  it('salir libera ficha en eligiendo y abandona sin duplicar versión en jugando', () => {
+    const { codigo } = service.crear();
+    const x1 = service.elegir(codigo, 'X').jugadorId;
+    const trasLiberar = service.salir(codigo, x1);
+    expect(trasLiberar.estado).toBe('eligiendo');
+    expect(trasLiberar.ocupados.X).toBe(false);
+
+    const x2 = service.elegir(codigo, 'X').jugadorId;
+    const o = service.elegir(codigo, 'O').jugadorId;
+    const abandonada = service.salir(codigo, x2);
+    expect(abandonada.estado).toBe('abandonada');
+    expect(abandonada.turno).toBeNull();
+
+    const repetida = service.salir(codigo, o);
+    expect(repetida.estado).toBe('abandonada');
+    expect(repetida.version).toBe(abandonada.version);
+  });
+
+  it('devuelve errores 404, 403 y 422 según corresponda', () => {
+    try {
+      service.ver('ZZZZ');
+      expect.unreachable();
+    } catch (e) {
+      expect(estado(e).status).toBe(404);
+    }
+
+    const { codigo } = service.crear();
+    const x = service.elegir(codigo, 'X').jugadorId;
+    service.elegir(codigo, 'O');
+
+    try {
+      service.jugar(codigo, 'jugador-falso', 0);
+      expect.unreachable();
+    } catch (e) {
+      expect(estado(e).status).toBe(403);
+    }
+
+    try {
+      service.jugar(codigo, x, 99);
+      expect.unreachable();
+    } catch (e) {
+      expect(estado(e).status).toBe(422);
+    }
   });
 });

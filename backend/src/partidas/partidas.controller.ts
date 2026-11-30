@@ -11,7 +11,12 @@ import {
 } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
 import { firstValueFrom } from 'rxjs';
-import { ElegirDto, JugadorDto, JugarDto } from './partidas.dto.js';
+import {
+  ElegirDto,
+  EsperarQueryDto,
+  JugadorDto,
+  JugarDto,
+} from './partidas.dto.js';
 
 // El back no guarda nada: es la "puerta" (API Gateway).
 // Recibe las peticiones HTTP del front y se las pasa al
@@ -38,10 +43,13 @@ export class PartidasController {
   // no-store: que el navegador nunca guarde en caché esta respuesta.
   @Get(':codigo/esperar')
   @Header('Cache-Control', 'no-store')
-  esperar(@Param('codigo') codigo: string, @Query('version') version?: string) {
+  esperar(
+    @Param('codigo') codigo: string,
+    @Query() query: EsperarQueryDto,
+  ) {
     return this.pedir('partida.esperar', {
       codigo: codigo.toUpperCase(),
-      version: Number(version), // llega como texto en la URL
+      version: query.version ?? 0,
     });
   }
 
