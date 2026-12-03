@@ -4,23 +4,21 @@ import { crearPartida, verPartida } from '../api/partidas'
 import { AVISO_ERROR, BOTON, BOTON_CONTORNO, CAJA_CODIGO } from '../estilos'
 
 interface Props {
-  onEntrar: (codigo: string) => void // App guarda el código y cambia de pantalla
+  onEntrar: (codigo: string) => void
 }
 
-// Pantalla de inicio: crear una partida o unirse con un código
 export default function Inicio({ onEntrar }: Props) {
   const [codigo, setCodigo] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [cargando, setCargando] = useState(false)
 
-  // Lo comparten los tres botones: pide un código al back y entra
   async function entrar(obtenerCodigo: () => Promise<string>) {
     setCargando(true)
     setError(null)
     try {
       onEntrar(await obtenerCodigo())
     } catch (e) {
-      setError(mensajeDeError(e)) // ej. "No existe la partida ZZZZ."
+      setError(mensajeDeError(e))
       setCargando(false)
     }
   }
@@ -28,15 +26,13 @@ export default function Inicio({ onEntrar }: Props) {
   return (
     <div className="w-full max-w-sm space-y-6 text-center">
       <div>
-        {/* Cambió: el título ahora dice Conecta 4 */}
         <h1 className="text-4xl font-bold">Conecta 4</h1>
         <p className="mt-1 text-gray-600">
-          Para 2 jugadores, cada quien en su computadora, o contra la CPU.
+          Juega contra alguien o contra la CPU.
         </p>
       </div>
 
       <div className="space-y-2">
-        {/* Crear: el back inventa el código */}
         <button
           type="button"
           className={BOTON}
@@ -45,7 +41,6 @@ export default function Inicio({ onEntrar }: Props) {
         >
           Crear partida nueva
         </button>
-        {/* NUEVO: igual, pero el otro jugador es la CPU */}
         <button
           type="button"
           className={BOTON_CONTORNO}
@@ -56,11 +51,10 @@ export default function Inicio({ onEntrar }: Props) {
         </button>
       </div>
 
-      {/* Unirse: primero se revisa que el código exista (GET /partidas/ABCD) */}
       <form
         className="space-y-3 rounded-lg border border-gray-300 bg-white p-4"
         onSubmit={(e) => {
-          e.preventDefault() // que el formulario no recargue la página
+          e.preventDefault()
           void entrar(async () => (await verPartida(codigo.trim().toUpperCase())).codigo)
         }}
       >

@@ -2,16 +2,12 @@ import { BOTON_FICHA, FONDO, NOMBRE } from '../estilos'
 import type { Ficha } from '../types'
 
 interface Props {
-  ocupados: Record<Ficha, boolean> // viene del back, al día gracias al long polling
+  ocupados: Record<Ficha, boolean>
   onElegir: (ficha: Ficha) => void
 }
 
 const FICHAS: Ficha[] = ['rojo', 'amarillo']
 
-// Los dos botones: Rojo y Amarillo (en el gato eran X y O).
-// Si el otro jugador ya tomó un color, ese botón sale apagado (disabled).
-// No hay que recargar: en cuanto el otro elige, el long polling trae
-// ocupados = { rojo: true, ... } y React vuelve a dibujar este componente.
 export default function ElegirFicha({ ocupados, onElegir }: Props) {
   return (
     <div className="space-y-4 rounded-lg border border-gray-300 bg-white p-4 text-center">

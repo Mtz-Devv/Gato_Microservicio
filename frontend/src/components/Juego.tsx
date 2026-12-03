@@ -4,26 +4,21 @@ import Tablero from './Tablero'
 
 interface Props {
   partida: Partida
-  miFicha: Ficha // el color de ESTE navegador
+  miFicha: Ficha
   onJugar: (columna: number) => void
   onRevancha: () => void
 }
 
-// Circulito de color para el marcador
 function Punto({ ficha }: { ficha: Ficha }) {
   return <span className={`inline-block h-3 w-3 rounded-full ${FONDO[ficha]}`} />
 }
 
-// El juego visto desde un jugador: marcador, mensaje, tablero y revancha
 export default function Juego({ partida, miFicha, onJugar, onRevancha }: Props) {
   const rival: Ficha = miFicha === 'rojo' ? 'amarillo' : 'rojo'
-  // NUEVO: ¿el rival es la CPU? (el back dice qué color tiene la CPU)
   const contraCpu = partida.cpu === rival
-  // Solo puedo tirar si se está jugando y el turno es mío
   const miTurno = partida.estado === 'jugando' && partida.turno === miFicha
   const sinJugadas = partida.tablero.every((casilla) => casilla === null)
 
-  // El texto de arriba del tablero
   let mensaje = 'Es tu turno: elige una columna'
   if (!miTurno && contraCpu) mensaje = 'La CPU está pensando…'
   else if (!miTurno) mensaje = `Espera, le toca a ${partida.turno ? NOMBRE[partida.turno] : ''}`
@@ -35,7 +30,6 @@ export default function Juego({ partida, miFicha, onJugar, onRevancha }: Props) 
 
   return (
     <div className="space-y-4">
-      {/* Marcador: tú, empates y rival */}
       <div className="grid grid-cols-3 gap-2 text-center text-sm">
         <div className="rounded border border-gray-300 bg-white py-2">
           <p className="flex items-center justify-center gap-1.5 text-gray-500">
@@ -57,7 +51,6 @@ export default function Juego({ partida, miFicha, onJugar, onRevancha }: Props) 
 
       <div className="text-center">
         <p className="text-lg font-semibold">{mensaje}</p>
-        {/* Mientras nadie ha tirado, se avisa quién ganó el sorteo */}
         {partida.estado === 'jugando' && sinJugadas && partida.inicia && (
           <p className="mt-1 text-sm text-gray-500">
             Se sorteó al azar quién empieza: le tocó a{' '}
@@ -74,7 +67,6 @@ export default function Juego({ partida, miFicha, onJugar, onRevancha }: Props) 
         onJugar={onJugar}
       />
 
-      {/* Cualquiera de los dos puede pedir revancha al terminar */}
       {partida.estado === 'terminada' && (
         <button type="button" className={BOTON} onClick={onRevancha}>
           Revancha

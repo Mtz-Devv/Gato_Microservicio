@@ -9,19 +9,15 @@ import Juego from './Juego'
 
 interface Props {
   sesion: Sesion
-  onSesion: (sesion: Sesion | null) => void // null = volver al inicio
+  onSesion: (sesion: Sesion | null) => void
 }
 
-// Decide qué se ve según el estado de la partida y hace las peticiones
 export default function Partida({ sesion, onSesion }: Props) {
   const { codigo, jugadorId, ficha } = sesion
-  // Aquí arranca el long polling: "partida" se actualiza sola
   const { partida, aplicar, sinConexion, noExiste } = usePartida(codigo)
   const [aviso, setAviso] = useState<string | null>(null)
-  // Evita mandar dos acciones a la vez (por ejemplo, doble clic)
   const enviando = useRef(false)
 
-  // Ejecuta una acción y, si el back contesta error, lo muestra
   async function intentar(accion: () => Promise<void>) {
     if (enviando.current) return
     enviando.current = true
@@ -29,7 +25,7 @@ export default function Partida({ sesion, onSesion }: Props) {
     try {
       await accion()
     } catch (e) {
-      setAviso(mensajeDeError(e)) // ej. "El rojo ya lo eligió el otro jugador."
+      setAviso(mensajeDeError(e))
     } finally {
       enviando.current = false
     }
@@ -38,14 +34,11 @@ export default function Partida({ sesion, onSesion }: Props) {
   function elegir(nueva: Ficha) {
     void intentar(async () => {
       const eleccion = await elegirFicha(codigo, nueva)
-      // Guardamos el jugadorId secreto: lo necesitamos para jugar
       onSesion({ codigo, jugadorId: eleccion.jugadorId, ficha: eleccion.ficha })
-      // Mostramos la respuesta de una vez, sin esperar al long polling
       aplicar(eleccion.partida)
     })
   }
 
-  // Ahora se manda la columna; el back decide en qué hueco cae
   function jugar(columna: number) {
     if (!jugadorId) return
     void intentar(async () => aplicar(await jugarColumna(codigo, jugadorId, columna)))
@@ -57,12 +50,10 @@ export default function Partida({ sesion, onSesion }: Props) {
   }
 
   async function salir() {
-    // Si falla (ej. el back está apagado) igual nos salimos
     if (jugadorId) await salirDePartida(codigo, jugadorId).catch(() => undefined)
     onSesion(null)
   }
 
-  // Lo que va debajo del encabezado, según el caso
   function contenido() {
     const volver = () => onSesion(null)
     if (noExiste) {
@@ -73,9 +64,7 @@ export default function Partida({ sesion, onSesion }: Props) {
       return <Mensaje texto="El otro jugador salió de la partida." onVolver={volver} />
     }
     if (partida.estado === 'eligiendo') {
-      // Aún no elijo: botones Rojo / Amarillo
       if (!ficha) return <ElegirFicha ocupados={partida.ocupados} onElegir={elegir} />
-      // Ya elegí: a esperar al otro
       return (
         <div className="space-y-2 rounded-lg border border-gray-300 bg-white p-4 text-center">
           <p className="text-lg">
@@ -87,7 +76,6 @@ export default function Partida({ sesion, onSesion }: Props) {
         </div>
       )
     }
-    // Ya empezó y yo no elegí: soy un tercero que llegó tarde
     if (!ficha) {
       return <Mensaje texto="Esta partida ya tiene a sus dos jugadores." onVolver={volver} />
     }
@@ -95,7 +83,6 @@ export default function Partida({ sesion, onSesion }: Props) {
   }
 
   return (
-    // max-w-md (antes max-w-sm): el tablero de 7 columnas necesita más ancho
     <div className="w-full max-w-md space-y-4">
       <header className="flex items-center justify-between">
         <div>
@@ -117,7 +104,6 @@ export default function Partida({ sesion, onSesion }: Props) {
   )
 }
 
-// Tarjeta con un texto y el botón "Volver al inicio"
 function Mensaje({ texto, onVolver }: { texto: string; onVolver: () => void }) {
   return (
     <div className="space-y-4 rounded-lg border border-gray-300 bg-white p-4 text-center">
