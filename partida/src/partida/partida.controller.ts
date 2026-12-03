@@ -1,7 +1,7 @@
 import { Controller } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
 import { PartidaService } from './partida.service.js';
-import type { Simbolo } from './partida.types.js';
+import type { Ficha } from './partida.types.js';
 
 // En un microservicio no hay rutas HTTP (@Get, @Post).
 // Cada método escucha un "patrón de mensaje" que manda el back por TCP.
@@ -10,9 +10,10 @@ import type { Simbolo } from './partida.types.js';
 export class PartidaController {
   constructor(private readonly partidaService: PartidaService) {}
 
+  // Cambió: puede llegar { cpu: true } para jugar contra la CPU
   @MessagePattern('partida.crear')
-  crear() {
-    return this.partidaService.crear();
+  crear(@Payload() data: { cpu?: boolean }) {
+    return this.partidaService.crear(data?.cpu === true);
   }
 
   // @Payload() son los datos que mandó el back junto con el mensaje
@@ -21,16 +22,18 @@ export class PartidaController {
     return this.partidaService.ver(data.codigo);
   }
 
+  // Cambió: llega { codigo, ficha } en vez de { codigo, simbolo }
   @MessagePattern('partida.elegir')
-  elegir(@Payload() data: { codigo: string; simbolo: Simbolo }) {
-    return this.partidaService.elegir(data.codigo, data.simbolo);
+  elegir(@Payload() data: { codigo: string; ficha: Ficha }) {
+    return this.partidaService.elegir(data.codigo, data.ficha);
   }
 
+  // Cambió: llega la columna (0 a 6) en vez de la casilla
   @MessagePattern('partida.jugar')
   jugar(
-    @Payload() data: { codigo: string; jugadorId: string; casilla: number },
+    @Payload() data: { codigo: string; jugadorId: string; columna: number },
   ) {
-    return this.partidaService.jugar(data.codigo, data.jugadorId, data.casilla);
+    return this.partidaService.jugar(data.codigo, data.jugadorId, data.columna);
   }
 
   @MessagePattern('partida.revancha')

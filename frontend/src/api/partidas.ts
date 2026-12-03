@@ -1,12 +1,13 @@
-import type { Eleccion, Partida, Simbolo } from '../types'
+import type { Eleccion, Ficha, Partida } from '../types'
 import { api } from './cliente'
 
 // Una función por cada ruta del back. Todas regresan solo "data",
 // que es el JSON de la respuesta.
 
 // POST /api/partidas
-export async function crearPartida() {
-  const { data } = await api.post<Partida>('/partidas')
+// Cambió: con cpu = true se manda { cpu: true } y la partida es contra la CPU
+export async function crearPartida(cpu = false) {
+  const { data } = await api.post<Partida>('/partidas', { cpu })
   return data
 }
 
@@ -16,7 +17,7 @@ export async function verPartida(codigo: string) {
   return data
 }
 
-// GET /api/partidas/ABCD/esperar?version=7 ← LONG POLLING
+// GET /api/partidas/ABCD/esperar?version=7  ← LONG POLLING
 // timeout de 35 s: el back puede tardar hasta 25 s en contestar a
 // propósito, así que aquí hay que esperar más que eso.
 // signal: permite cancelar la petición cuando salimos de la pantalla.
@@ -30,14 +31,16 @@ export async function esperarCambio(codigo: string, version: number, signal: Abo
 }
 
 // POST /api/partidas/ABCD/elegir → regresa nuestro jugadorId secreto
-export async function elegirSimbolo(codigo: string, simbolo: Simbolo) {
-  const { data } = await api.post<Eleccion>(`/partidas/${codigo}/elegir`, { simbolo })
+// Cambió: se manda { ficha: 'rojo' } en vez de { simbolo: 'X' }
+export async function elegirFicha(codigo: string, ficha: Ficha) {
+  const { data } = await api.post<Eleccion>(`/partidas/${codigo}/elegir`, { ficha })
   return data
 }
 
 // POST /api/partidas/ABCD/jugar
-export async function jugarCasilla(codigo: string, jugadorId: string, casilla: number) {
-  const { data } = await api.post<Partida>(`/partidas/${codigo}/jugar`, { jugadorId, casilla })
+// Cambió: se manda la COLUMNA (0 a 6); el back decide en qué fila cae
+export async function jugarColumna(codigo: string, jugadorId: string, columna: number) {
+  const { data } = await api.post<Partida>(`/partidas/${codigo}/jugar`, { jugadorId, columna })
   return data
 }
 

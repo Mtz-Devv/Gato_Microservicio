@@ -12,6 +12,7 @@ import {
 import { ClientProxy } from '@nestjs/microservices';
 import { firstValueFrom } from 'rxjs';
 import {
+  CrearDto,
   ElegirDto,
   EsperarQueryDto,
   JugadorDto,
@@ -27,9 +28,10 @@ export class PartidasController {
   constructor(@Inject('PARTIDA') private readonly partida: ClientProxy) {}
 
   // POST /api/partidas → crea una partida y regresa su código
+  // Cambió: con { "cpu": true } la partida es contra la CPU
   @Post()
-  crear() {
-    return this.pedir('partida.crear', {});
+  crear(@Body() dto: CrearDto) {
+    return this.pedir('partida.crear', { cpu: dto.cpu === true });
   }
 
   // GET /api/partidas/ABCD → cómo va la partida
@@ -53,22 +55,22 @@ export class PartidasController {
     });
   }
 
-  // POST /api/partidas/ABCD/elegir → { simbolo }
+  // POST /api/partidas/ABCD/elegir → { ficha }
   @Post(':codigo/elegir')
   elegir(@Param('codigo') codigo: string, @Body() dto: ElegirDto) {
     return this.pedir('partida.elegir', {
       codigo: codigo.toUpperCase(),
-      simbolo: dto.simbolo,
+      ficha: dto.ficha, // antes: simbolo
     });
   }
 
-  // POST /api/partidas/ABCD/jugar → { jugadorId, casilla }
+  // POST /api/partidas/ABCD/jugar → { jugadorId, columna }
   @Post(':codigo/jugar')
   jugar(@Param('codigo') codigo: string, @Body() dto: JugarDto) {
     return this.pedir('partida.jugar', {
       codigo: codigo.toUpperCase(),
       jugadorId: dto.jugadorId,
-      casilla: dto.casilla,
+      columna: dto.columna, // antes: casilla
     });
   }
 

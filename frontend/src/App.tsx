@@ -15,7 +15,7 @@ export default function App() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-950 p-4 text-slate-100">
+    <main className="flex min-h-screen items-center justify-center bg-gray-100 p-4 text-gray-800">
       {/* Sin sesión → Inicio. Con sesión → la partida de ese código.
           key: si cambia el código, React arma una Partida nueva */}
       {sesion ? (

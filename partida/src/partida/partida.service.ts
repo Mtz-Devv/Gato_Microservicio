@@ -3,11 +3,20 @@ import { RpcException } from '@nestjs/microservices';
 import { randomUUID } from 'node:crypto';
 import type {
   Eleccion,
+  Ficha,
   Partida,
   PartidaVista,
-  Simbolo,
 } from './partida.types.js';
-import { buscarGanador, otro, sortearInicio, tableroLleno } from './reglas.js';
+import { columnaCpu } from './cpu.js';
+import {
+  COLUMNAS,
+  buscarGanador,
+  dondeCae,
+  otra,
+  sortearInicio,
+  tableroLleno,
+  tableroVacio,
+} from './reglas.js';
 
 // Máximo tiempo que una petición de long polling se queda esperando
 export const ESPERA_MS = 25_000;
@@ -15,6 +24,8 @@ export const ESPERA_MS = 25_000;
 const LETRAS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 // Una partida sin cambios en 2 horas se borra de la memoria
 const INACTIVA_MS = 2 * 60 * 60 * 1000;
+// Cuánto "piensa" la CPU antes de tirar
+export const PAUSA_CPU_MS = 600;
 
 // En un microservicio los errores se lanzan con RpcException.
 // Le mandamos { status, message } para que el back lo convierta en
@@ -32,13 +43,19 @@ export class PartidaService implements OnModuleDestroy {
   private readonly esperando = new Map<string, Set<() => void>>();
   // Cada 10 minutos se borran las partidas abandonadas
   private readonly limpieza = setInterval(() => this.limpiar(), 10 * 60 * 1000);
+  // Los tiros de la CPU que están esperando su pausa
+  private readonly tirosCpu = new Set<ReturnType<typeof setTimeout>>();
+  // Pausa de la CPU (las pruebas la ponen en 0 para no esperar)
+  pausaCpu = PAUSA_CPU_MS;
 
-  // Al apagar el microservicio se detiene el setInterval
+  // Al apagar el microservicio se detienen los relojes
   onModuleDestroy() {
     clearInterval(this.limpieza);
+    for (const tiro of this.tirosCpu) clearTimeout(tiro);
   }
 
-  crear(): PartidaVista {
+  // contraCpu = true → el segundo jugador es la CPU
+  crear(contraCpu = false): PartidaVista {
     // Se arma un código de 4 letras al azar hasta encontrar uno libre
     let codigo = '';
     do {
@@ -52,13 +69,16 @@ export class PartidaService implements OnModuleDestroy {
       codigo,
       version: 1,
       estado: 'eligiendo',
-      jugadores: { X: null, O: null }, // nadie ha elegido todavía
-      tablero: Array(9).fill(null),
+      jugadores: { rojo: null, amarillo: null }, // nadie ha elegido todavía
+      tablero: tableroVacio(), // 42 huecos vacíos
       turno: null,
       inicia: null,
       ganador: null,
       linea: null,
-      marcador: { X: 0, O: 0, empates: 0 },
+      ultima: null,
+      marcador: { rojo: 0, amarillo: 0, empates: 0 },
+      contraCpu,
+      cpu: null, // se sabe hasta que el jugador elija su color
       actualizada: Date.now(),
     };
     this.partidas.set(codigo, partida);
@@ -69,48 +89,67 @@ export class PartidaService implements OnModuleDestroy {
     return this.vista(this.buscar(codigo));
   }
 
-  elegir(codigo: string, simbolo: Simbolo): Eleccion {
+  elegir(codigo: string, ficha: Ficha): Eleccion {
     const partida = this.buscar(codigo);
-    if (simbolo !== 'X' && simbolo !== 'O') {
-      throw error(422, 'El símbolo debe ser X u O.');
+    if (ficha !== 'rojo' && ficha !== 'amarillo') {
+      throw error(422, 'La ficha debe ser rojo o amarillo.');
     }
     if (partida.estado !== 'eligiendo') {
       throw error(409, 'La partida ya empezó.');
     }
-    // Aquí está la regla de "si uno ya la tomó, el otro no puede":
-    // el primero que llega se la queda y al segundo le sale este error
-    if (partida.jugadores[simbolo]) {
-      throw error(409, `La ${simbolo} ya la eligió el otro jugador.`);
+    // Aquí está la regla de "si uno ya lo tomó, el otro no puede":
+    // el primero que llega se lo queda y al segundo le sale este error
+    if (partida.jugadores[ficha]) {
+      throw error(409, `El ${ficha} ya lo eligió el otro jugador.`);
     }
 
     // jugadorId: un identificador secreto e imposible de adivinar.
     // Con él el jugador demuestra quién es cuando juega.
     const jugadorId = randomUUID();
-    partida.jugadores[simbolo] = jugadorId;
+    partida.jugadores[ficha] = jugadorId;
+
+    // Contra la CPU: la CPU se queda con el otro color en ese momento
+    // (su jugadorId también es secreto, así nadie puede tirar por ella)
+    if (partida.contraCpu) {
+      partida.cpu = otra(ficha);
+      partida.jugadores[partida.cpu] = randomUUID();
+    }
 
     // Si ya están los dos, arranca el juego (y se sortea quién empieza)
-    if (partida.jugadores.X && partida.jugadores.O) {
+    if (partida.jugadores.rojo && partida.jugadores.amarillo) {
       this.empezar(partida);
     }
-    this.cambio(partida); // avisa al otro jugador que esta ficha ya se ocupó
-    return { jugadorId, simbolo, partida: this.vista(partida) };
+    this.cambio(partida); // avisa al otro jugador que este color ya se ocupó
+    this.programarCpu(partida); // por si la CPU ganó el sorteo
+    return { jugadorId, ficha, partida: this.vista(partida) };
   }
 
-  jugar(codigo: string, jugadorId: string, casilla: number): PartidaVista {
+  // En el gato se elegía una casilla. En Conecta 4 se elige la COLUMNA
+  // y la ficha cae sola hasta el hueco libre más bajo (gravedad).
+  jugar(codigo: string, jugadorId: string, columna: number): PartidaVista {
     const partida = this.buscar(codigo);
-    const simbolo = this.simboloDe(partida, jugadorId); // ¿quién es?
-    if (!Number.isInteger(casilla) || casilla < 0 || casilla > 8) {
-      throw error(422, 'La casilla debe ir de 0 a 8.');
+    const ficha = this.fichaDe(partida, jugadorId); // ¿quién es?
+    if (!Number.isInteger(columna) || columna < 0 || columna >= COLUMNAS) {
+      throw error(422, 'La columna debe ir de 0 a 6.');
     }
+    this.tirar(partida, ficha, columna);
+    this.cambio(partida);
+    this.programarCpu(partida); // si ahora le toca a la CPU, tira sola
+    return this.vista(partida);
+  }
+
+  // El tiro en sí. Lo usan el jugador (desde jugar) y la CPU.
+  private tirar(partida: Partida, ficha: Ficha, columna: number) {
     if (partida.estado !== 'jugando') {
       throw error(409, 'La partida no está en juego.');
     }
-    if (partida.turno !== simbolo) throw error(409, 'No es tu turno.');
-    if (partida.tablero[casilla] !== null) {
-      throw error(409, 'Esa casilla ya está ocupada.');
-    }
+    if (partida.turno !== ficha) throw error(409, 'No es tu turno.');
 
-    partida.tablero[casilla] = simbolo;
+    const pos = dondeCae(partida.tablero, columna);
+    if (pos === -1) throw error(409, 'Esa columna ya está llena.');
+
+    partida.tablero[pos] = ficha;
+    partida.ultima = pos; // el front la usa para marcar la última ficha
 
     const resultado = buscarGanador(partida.tablero);
     if (resultado) {
@@ -121,39 +160,60 @@ export class PartidaService implements OnModuleDestroy {
       partida.turno = null;
       partida.marcador[resultado.ganador]++;
     } else if (tableroLleno(partida.tablero)) {
-      // Nadie ganó y ya no hay casillas: empate
+      // Nadie ganó y ya no hay huecos: empate
       partida.estado = 'terminada';
       partida.ganador = 'empate';
       partida.turno = null;
       partida.marcador.empates++;
     } else {
-      // Sigue el juego: le toca al otro
-      partida.turno = otro(simbolo);
+      // Sigue el juego: le toca al otro color
+      partida.turno = otra(ficha);
     }
-    this.cambio(partida);
-    return this.vista(partida);
+  }
+
+  // ─── LA CPU ───
+  // Si es partida contra la CPU y le toca a ella, tira sola después de
+  // una pausa (así se ve que "piensa" y alcanzas a ver tu ficha primero).
+  private programarCpu(partida: Partida) {
+    if (partida.estado !== 'jugando' || partida.turno !== partida.cpu) return;
+    const tiro = setTimeout(() => {
+      this.tirosCpu.delete(tiro);
+      this.tiroCpu(partida.codigo);
+    }, this.pausaCpu);
+    this.tirosCpu.add(tiro);
+  }
+
+  private tiroCpu(codigo: string) {
+    const partida = this.partidas.get(codigo);
+    // Mientras "pensaba", la partida pudo terminar, abandonarse o borrarse
+    if (!partida?.cpu || partida.estado !== 'jugando') return;
+    if (partida.turno !== partida.cpu) return;
+    const columna = columnaCpu(partida.tablero, partida.cpu);
+    this.tirar(partida, partida.cpu, columna);
+    this.cambio(partida); // el long polling le avisa al jugador
   }
 
   revancha(codigo: string, jugadorId: string): PartidaVista {
     const partida = this.buscar(codigo);
-    this.simboloDe(partida, jugadorId); // solo los jugadores pueden pedirla
+    this.fichaDe(partida, jugadorId); // solo los jugadores pueden pedirla
     if (partida.estado !== 'terminada') {
       throw error(409, 'La revancha solo se puede pedir al terminar.');
     }
     this.empezar(partida); // tablero limpio y nuevo sorteo; el marcador sigue
     this.cambio(partida);
+    this.programarCpu(partida); // por si a la CPU le toca empezar
     return this.vista(partida);
   }
 
   salir(codigo: string, jugadorId: string): PartidaVista {
     const partida = this.buscar(codigo);
-    const simbolo = this.simboloDe(partida, jugadorId);
+    const ficha = this.fichaDe(partida, jugadorId);
     if (partida.estado === 'abandonada') {
       return this.vista(partida);
     }
     if (partida.estado === 'eligiendo') {
-      // Todavía no empezaban: se libera su ficha para que alguien más la tome
-      partida.jugadores[simbolo] = null;
+      // Todavía no empezaban: se libera su color para que alguien más lo tome
+      partida.jugadores[ficha] = null;
     } else {
       // Ya estaban jugando o recién terminaron: la partida se cierra
       partida.estado = 'abandonada';
@@ -203,11 +263,12 @@ export class PartidaService implements OnModuleDestroy {
   // Deja la partida lista para una ronda nueva
   private empezar(partida: Partida) {
     partida.estado = 'jugando';
-    partida.tablero = Array(9).fill(null);
+    partida.tablero = tableroVacio();
     partida.inicia = sortearInicio(); // ← quién empieza es al azar
     partida.turno = partida.inicia;
     partida.ganador = null;
     partida.linea = null;
+    partida.ultima = null;
   }
 
   // Se llama después de CUALQUIER cambio: sube la versión y despierta
@@ -227,10 +288,12 @@ export class PartidaService implements OnModuleDestroy {
     return partida;
   }
 
-  // Con el jugadorId secreto sabemos si es X, O o alguien ajeno (403)
-  private simboloDe(partida: Partida, jugadorId: string): Simbolo {
-    if (jugadorId && partida.jugadores.X === jugadorId) return 'X';
-    if (jugadorId && partida.jugadores.O === jugadorId) return 'O';
+  // Con el jugadorId secreto sabemos si es rojo, amarillo o alguien ajeno (403)
+  private fichaDe(partida: Partida, jugadorId: string): Ficha {
+    if (jugadorId && partida.jugadores.rojo === jugadorId) return 'rojo';
+    if (jugadorId && partida.jugadores.amarillo === jugadorId) {
+      return 'amarillo';
+    }
     throw error(403, 'No eres jugador de esta partida.');
   }
 
@@ -241,15 +304,17 @@ export class PartidaService implements OnModuleDestroy {
       version: partida.version,
       estado: partida.estado,
       ocupados: {
-        X: partida.jugadores.X !== null,
-        O: partida.jugadores.O !== null,
+        rojo: partida.jugadores.rojo !== null,
+        amarillo: partida.jugadores.amarillo !== null,
       },
       tablero: [...partida.tablero],
       turno: partida.turno,
       inicia: partida.inicia,
       ganador: partida.ganador,
       linea: partida.linea,
+      ultima: partida.ultima,
       marcador: { ...partida.marcador },
+      cpu: partida.cpu,
     };
   }
 

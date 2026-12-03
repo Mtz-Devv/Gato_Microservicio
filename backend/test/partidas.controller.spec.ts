@@ -6,6 +6,7 @@ import { validate } from 'class-validator';
 import { of, throwError } from 'rxjs';
 import { PartidasController } from '../src/partidas/partidas.controller.js';
 import {
+  CrearDto,
   ElegirDto,
   EsperarQueryDto,
   JugadorDto,
@@ -55,7 +56,7 @@ describe('PartidasController', () => {
     const controller = new PartidasController({ send } as unknown as ClientProxy);
 
     try {
-      await controller.crear();
+      await controller.crear({});
       expect.unreachable();
     } catch (err) {
       expect(err).toBeInstanceOf(HttpException);
@@ -65,18 +66,22 @@ describe('PartidasController', () => {
 });
 
 describe('DTOs de partidas', () => {
-  it('valida ElegirDto, JugadorDto, JugarDto y EsperarQueryDto', async () => {
-    expect(await validate(plainToInstance(ElegirDto, { simbolo: 'X' }))).toHaveLength(0);
-    expect(await validate(plainToInstance(ElegirDto, { simbolo: 'Z' }))).not.toHaveLength(0);
+  it('valida CrearDto, ElegirDto, JugadorDto, JugarDto y EsperarQueryDto', async () => {
+    expect(await validate(plainToInstance(CrearDto, {}))).toHaveLength(0);
+    expect(await validate(plainToInstance(CrearDto, { cpu: true }))).toHaveLength(0);
+    expect(await validate(plainToInstance(CrearDto, { cpu: 'si' }))).not.toHaveLength(0);
+
+    expect(await validate(plainToInstance(ElegirDto, { ficha: 'rojo' }))).toHaveLength(0);
+    expect(await validate(plainToInstance(ElegirDto, { ficha: 'verde' }))).not.toHaveLength(0);
 
     expect(await validate(plainToInstance(JugadorDto, { jugadorId: 'abc' }))).toHaveLength(0);
     expect(await validate(plainToInstance(JugadorDto, { jugadorId: '' }))).not.toHaveLength(0);
 
     expect(
-      await validate(plainToInstance(JugarDto, { jugadorId: 'abc', casilla: 4 })),
+      await validate(plainToInstance(JugarDto, { jugadorId: 'abc', columna: 6 })),
     ).toHaveLength(0);
     expect(
-      await validate(plainToInstance(JugarDto, { jugadorId: 'abc', casilla: 9 })),
+      await validate(plainToInstance(JugarDto, { jugadorId: 'abc', columna: 7 })),
     ).not.toHaveLength(0);
 
     const okQuery = plainToInstance(EsperarQueryDto, { version: '5' });
